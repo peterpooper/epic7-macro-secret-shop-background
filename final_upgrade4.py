@@ -1,14 +1,16 @@
 """
-비상런 매크로 v4 — 백그라운드 모드 (final_upgrade3.py 기반)
+Epic Seven Secret Shop Macro (background mode)
 
-v3 대비 변경점
-  - 실제 마우스를 쓰지 않음. 매크로가 도는 동안 마우스/키보드를 자유롭게 써도 됨
-    · 화면 캡처: PrintWindow 로 게임 창만 캡처 (다른 창에 가려져 있어도 됨)
-    · 클릭/드래그: 게임 창(crosvm)에 마우스 메시지를 직접 보냄 (커서 안 움직임)
-  - 게임 창이 최소화되면 캡처가 안 되므로 최소화만 하지 말 것 (뒤로 가려두는 건 OK)
-  - 게임 창이 없거나 최소화되어 있으면 다시 나타날 때까지 대기
-  - 게임 창 크기가 바뀌어도 동작: 캡처를 기준 크기(REF_CLIENT_SIZE)로 맞춰 비교하고
-    클릭 좌표만 실제 창 크기로 되돌림. 기준 버튼으로 배율 자동 보정
+Refreshes the Secret Shop in Epic Seven running on Google Play Games for PC and
+buys Mystic Medals and Covenant Bookmarks (Friendship Points optional).
+
+  - Never touches your real mouse: the game window is captured with PrintWindow and
+    clicks / wheel scrolls are posted straight to the game window (cursor stays put).
+    You can keep using your PC, and the game window may be covered by other windows.
+  - Do NOT minimize the game window: Windows doesn't render minimized windows, so
+    there is nothing to capture. The macro waits until the window is restored.
+  - Works at any window size: captures are scaled to REF_CLIENT_SIZE before matching
+    and only click coordinates are mapped back. The scale is auto-calibrated.
 """
 import ctypes
 import ctypes.wintypes as wt
@@ -24,61 +26,63 @@ import numpy as np
 from PIL import Image, ImageTk
 
 # ──────────────────────────────────────────────
-# 설정값 — 속도/안정성은 여기서 조절
+# Settings — tune speed / reliability here
 # ──────────────────────────────────────────────
 IMAGE_DIR    = os.path.dirname(os.path.abspath(__file__))
 PAUSE_HOTKEY = "F9"
 
-GAME_WINDOW_PREFIX = "에픽세븐"   # 구글플레이 게임즈 창 제목 시작 문자열
-GAME_INPUT_CLASS   = "CROSVM_1"   # 클릭/캡처를 받는 게임 화면 자식 창
+# The game window title must start with one of these (Korean / English client)
+GAME_WINDOW_PREFIXES = ("에픽세븐", "Epic Seven", "Epic 7", "EPIC SEVEN")
+GAME_INPUT_CLASS     = "CROSVM_1"   # child window that renders the game and takes input
 
-# 템플릿 이미지를 캡처했을 때의 게임 화면 크기. 창 크기가 달라지면 이 크기로 맞춰서 비교
+# Game view size the template images were captured at. Other sizes are scaled to this.
 REF_CLIENT_SIZE = (1808, 1017)
-SCALE_ANCHORS   = ["refresh.png", "test.png"]   # 배율 보정에 쓰는 항상 보이는 버튼
+SCALE_ANCHORS   = ["refresh.png", "test.png"]   # always-visible buttons used for scale calibration
 
-# 갱신/드래그 후 대기: 고정 대기 대신 "목록이 바뀌고 멈출 때까지" 확인 (실측 기반)
-#  - 갱신: 확인 후 ~0.35-0.7초에 이전 목록이 잠깐 보이고, 새 목록은 ~1.45-1.65초에 멈춤
-#  - 드래그: 놓은 뒤 관성으로 ~0.6-0.8초 더 움직임
-REFRESH_MIN_WAIT = 1.2      # 이 전엔 절대 진행 안 함 (새 목록 애니메이션 중)
-REFRESH_MAX_WAIT = 6.0      # 로딩이 길어져도 이 이상은 안 기다림
-WHEEL_NOTCHES    = 8        # 목록 내릴 때 휠 몇 칸 (6칸이면 맨 아래, 여유 있게 8)
-WHEEL_MIN_WAIT   = 0.25     # 휠은 관성 없이 ~0.4초면 멈춤
-WHEEL_MAX_WAIT   = 1.0      # 이 안에 안 움직이면 드래그로 대체
+# Waiting after refresh / scroll: instead of a fixed delay, wait until the list
+# has changed and stopped moving (values below were measured in-game)
+#  - refresh: the old list flashes back at ~0.35-0.7 s, the new list settles at ~1.45-1.65 s
+#  - drag: the list keeps sliding ~0.6-0.8 s after release (wheel has no inertia)
+REFRESH_MIN_WAIT = 1.2      # never continue before this (new list still animating)
+REFRESH_MAX_WAIT = 6.0      # give up waiting after this even if loading is slow
+WHEEL_NOTCHES    = 8        # wheel notches to scroll the list down (6 reach the bottom)
+WHEEL_MIN_WAIT   = 0.25     # wheel scroll stops in ~0.4 s
+WHEEL_MAX_WAIT   = 1.0      # if the list doesn't move by then, fall back to dragging
 DRAG_MIN_WAIT    = 0.4
 DRAG_MAX_WAIT    = 1.5
-# CPU 절약
-POLL_INTERVAL   = 0.08      # 버튼/팝업 기다릴 때 확인 간격
-SETTLE_INTERVAL = 0.05      # 목록 멈춤 확인 간격
-ITEM_MATCH_SCALE = 0.5      # 아이템 아이콘은 절반 크기로 비교 (아이콘이 커서 정확도 차이 없음)
-NEAR_MARGIN     = 60        # 버튼은 마지막 위치 ±이 범위만 검색
-FULL_SCAN_EVERY = 5         # 기다리는 동안 몇 번에 한 번 화면 전체 검색할지
-ITEM_ROI = (600, 0, 1060, 1017)   # 기준 좌표의 아이템 아이콘 세로 줄 (여기만 검색 → 빠름)
-LIST_ROI = (600, 95, 1780, 1017)   # 기준 좌표의 아이템 목록 영역 (왼쪽 캐릭터 애니메이션 제외)
-LIST_CHANGED_DIFF  = 10.0   # 이전 목록과 이만큼 달라야 "새 목록" (실측: 새 목록 26~32, 이전 목록 0.4~2.5)
-LIST_STABLE_DIFF   = 1.6    # 연속 프레임 차이가 이보다 작으면 "멈춤" (실측: 멈춘 후 반짝임 0~1.5)
-LIST_STABLE_FRAMES = 2      # "멈춤"이 연속 몇 번 나와야 하는지
-PAY_TIMEOUT     = 1.5       # 구입 클릭 후 결제창 기다리는 시간
-POPUP_SETTLE    = 0.15      # 결제창 발견 후 애니메이션 끝날 때까지 잠깐 대기
-AFTER_PAY_WAIT  = 0.3       # 결제창 닫힌 뒤 화면 안정될 때까지 추가 대기
-POPUP_CLOSE_TIMEOUT = 3.0   # 결제 후 결제창이 사라지길 기다리는 최대 시간
-TOAST_WAIT      = 1.2       # 구매 후 위쪽 획득 알림이 사라질 때까지 (구매한 회차에만)
-MAX_BUY_ATTEMPTS = 2       # 한 아이템 구매 실패 시 재시도 횟수 (같은 화면 기준)
-CLICK_HOLD      = 0.05      # 마우스 누르고 떼기까지 시간
-DRAG_DISTANCE   = 400       # 목록 드래그 거리(px, 위로)
+# CPU usage
+POLL_INTERVAL   = 0.08      # check interval while waiting for a button / popup
+SETTLE_INTERVAL = 0.05      # check interval while waiting for the list to settle
+ITEM_MATCH_SCALE = 0.5      # match item icons at half resolution (icons are large; same accuracy)
+NEAR_MARGIN     = 60        # buttons: search only ± this around their last position
+FULL_SCAN_EVERY = 5         # while waiting, do a full-screen search once every N checks
+ITEM_ROI = (600, 0, 1060, 1017)    # item icon column (reference coords) — only this is searched
+LIST_ROI = (600, 95, 1780, 1017)   # shop list area (excludes the animated NPC on the left)
+LIST_CHANGED_DIFF  = 10.0   # list differs from the old one by more than this → new list (measured 26-32 vs 0.4-2.5)
+LIST_STABLE_DIFF   = 1.6    # consecutive frames differ less than this → not moving (sparkles are 0-1.5)
+LIST_STABLE_FRAMES = 2      # how many "not moving" checks in a row are required
+PAY_TIMEOUT     = 1.5       # how long to wait for the purchase popup after clicking Buy
+POPUP_SETTLE    = 0.15      # short wait for the popup animation before clicking
+AFTER_PAY_WAIT  = 0.3       # extra wait after the purchase popup has closed
+POPUP_CLOSE_TIMEOUT = 3.0   # max wait for the purchase popup to close
+TOAST_WAIT      = 1.2       # wait for the "item acquired" toast at the top to fade (only after a purchase)
+MAX_BUY_ATTEMPTS = 2        # retries per item if a purchase fails
+CLICK_HOLD      = 0.05      # time between mouse down and up
+DRAG_DISTANCE   = 400       # drag distance in px (fallback scrolling)
 DRAG_DURATION   = 0.2
 
 ITEM_CONFIDENCE = 0.85
-BUTTON_GRAYSCALE = True     # 버튼 오인식이 생기면 False 로
-SKIP_BOUGHT_AFTER_DRAG = True  # 한 갱신에서 같은 아이템은 한 번만 등장한다는 가정
+BUTTON_GRAYSCALE = True     # set to False if buttons get misdetected
+SKIP_BOUGHT_AFTER_DRAG = True  # assumes each item appears at most once per refresh
 
-# (이미지, 이름, 선택구매 여부) — 선택구매 항목은 GUI 체크박스로 켜고 끔
+# (image, name, optional) — optional items are toggled with a checkbox in the GUI
 ITEMS = [
-    ("t1.png", "신비의 메달",   False),
-    ("t2.png", "성약의 책갈피", False),
-    ("t0.png", "우정 포인트",   True),
+    ("t1.png", "Mystic Medal",       False),
+    ("t2.png", "Covenant Bookmark",  False),
+    ("t0.png", "Friendship Points",  True),
 ]
 
-# 선택구매 항목 on/off — GUI 체크박스가 바꾸고 매크로 스레드가 읽음 (실행 중 변경 가능)
+# Optional items on/off — set by the GUI checkbox, read by the macro thread (can change while running)
 optional_enabled = {name: False for name, _, optional in ITEMS if optional}
 
 
@@ -196,7 +200,7 @@ def update_window():
     _hwnd = None
     tops = []
     user32.EnumWindows(_EnumProc(
-        lambda h, l: (_title(h).startswith(GAME_WINDOW_PREFIX) and tops.append(h)) or True), 0)
+        lambda h, l: (_title(h).startswith(GAME_WINDOW_PREFIXES) and tops.append(h)) or True), 0)
     for top in tops:
         if user32.IsIconic(top):
             continue
@@ -656,33 +660,33 @@ def flash_window(root):
 # ──────────────────────────────────────────────
 def build_gui():
     root = tk.Tk()
-    root.title("비상런 매크로 v4 (백그라운드)")
+    root.title("Epic Seven Secret Shop Macro")
     root.geometry("800x800")
     root.resizable(False, False)
 
     btn_frame = tk.Frame(root)
     btn_frame.pack(pady=10)
 
-    start_btn = tk.Button(btn_frame, text="시작", width=20, height=2,
-                          bg="#4CAF50", fg="white", font=("맑은 고딕", 12))
+    start_btn = tk.Button(btn_frame, text="Start", width=20, height=2,
+                          bg="#4CAF50", fg="white", font=("Segoe UI", 12))
     start_btn.grid(row=0, column=0, padx=10)
 
-    pause_btn = tk.Button(btn_frame, text="⏸ 일시정지", width=20, height=2,
-                          bg="#FF9800", fg="white", font=("맑은 고딕", 12),
+    pause_btn = tk.Button(btn_frame, text="⏸ Pause", width=20, height=2,
+                          bg="#FF9800", fg="white", font=("Segoe UI", 12),
                           state=tk.DISABLED)
     pause_btn.grid(row=0, column=1, padx=10)
 
-    tk.Label(root, text=f"⌨️  {PAUSE_HOTKEY} 키로도 일시정지 / 재개 가능",
-             font=("맑은 고딕", 10), fg="#888888").pack()
+    tk.Label(root, text=f"⌨️  Press {PAUSE_HOTKEY} to pause / resume",
+             font=("Segoe UI", 10), fg="#888888").pack()
 
-    progress_label = tk.Label(root, text="0 / 0 회차",
-                              font=("맑은 고딕", 14, "bold"), fg="#333333")
+    progress_label = tk.Label(root, text="Refresh 0 / 0",
+                              font=("Segoe UI", 14, "bold"), fg="#333333")
     progress_label.pack(pady=4)
 
-    status_label = tk.Label(root, text="대기 중...", font=("맑은 고딕", 11), fg="gray")
+    status_label = tk.Label(root, text="Idle", font=("Segoe UI", 11), fg="gray")
     status_label.pack()
 
-    region_label = tk.Label(root, text="", font=("맑은 고딕", 9), fg="#888888")
+    region_label = tk.Label(root, text="", font=("Segoe UI", 9), fg="#888888")
     region_label.pack()
 
     card_frame = tk.Frame(root, pady=10)
@@ -698,9 +702,9 @@ def build_gui():
             lbl.image = tk_img
             lbl.pack()
         except Exception:
-            tk.Label(frame, text="[이미지 없음]", bg="white", fg="gray").pack()
-        tk.Label(frame, text=label_text, font=("맑은 고딕", 10, "bold"), bg="white").pack()
-        count_lbl = tk.Label(frame, text="0 회", font=("맑은 고딕", 18, "bold"),
+            tk.Label(frame, text="[no image]", bg="white", fg="gray").pack()
+        tk.Label(frame, text=label_text, font=("Segoe UI", 10, "bold"), bg="white").pack()
+        count_lbl = tk.Label(frame, text="0", font=("Segoe UI", 18, "bold"),
                              fg="#2196F3", bg="white")
         count_lbl.pack()
 
@@ -710,12 +714,12 @@ def build_gui():
             def on_toggle():
                 optional_enabled[image_file] = var.get()
 
-            cb = tk.Checkbutton(frame, text="구매", variable=var, command=on_toggle,
-                                font=("맑은 고딕", 10), bg="white", activebackground="white")
+            cb = tk.Checkbutton(frame, text="Buy", variable=var, command=on_toggle,
+                                font=("Segoe UI", 10), bg="white", activebackground="white")
             cb.var = var
             cb.pack()
         else:
-            tk.Label(frame, text="항상 구매", font=("맑은 고딕", 9),
+            tk.Label(frame, text="Always buy", font=("Segoe UI", 9),
                      fg="#888888", bg="white").pack()
         return count_lbl
 
@@ -724,50 +728,50 @@ def build_gui():
 
     iter_frame = tk.Frame(root)
     iter_frame.pack(pady=8)
-    tk.Label(iter_frame, text="반복 횟수:", font=("맑은 고딕", 11)).grid(row=0, column=0)
+    tk.Label(iter_frame, text="Refreshes:", font=("Segoe UI", 11)).grid(row=0, column=0)
     iter_var = tk.StringVar(value="99")
     tk.Entry(iter_frame, textvariable=iter_var, width=6,
-             font=("맑은 고딕", 11)).grid(row=0, column=1, padx=5)
+             font=("Segoe UI", 11)).grid(row=0, column=1, padx=5)
 
     # ── 매크로 스레드 → 메인 스레드로 넘겨서 UI 갱신 ──
     def on_progress(current, total, hwnd):
         def _do():
-            progress_label.config(text=f"{current} / {total} 회차")
+            progress_label.config(text=f"Refresh {current} / {total}")
             if is_paused():
                 pass
             elif hwnd:
-                status_label.config(text="진행 중... (마우스 사용해도 됨)", fg="green")
+                status_label.config(text="Running… (feel free to use your mouse)", fg="green")
             else:
-                status_label.config(text="게임 창을 찾는 중... (최소화되어 있으면 복원해주세요)",
+                status_label.config(text="Looking for the game window… (restore it if minimized)",
                                     fg="red")
-            region_label.config(text="게임 창 연결됨 · 다른 창으로 가려도 OK, 최소화는 X" if hwnd
-                                else "게임 창 없음")
+            region_label.config(text="Game window connected · covering it is OK, minimizing is not" if hwnd
+                                else "Game window not found")
         root.after(0, _do)
 
     def on_count(counts):
         def _do():
             for name, n in counts.items():
-                count_labels[name].config(text=f"{n} 회")
+                count_labels[name].config(text=f"{n}")
         root.after(0, _do)
 
     def on_done(counts):
         def _do():
             for name, n in counts.items():
-                count_labels[name].config(text=f"{n} 회")
-            status_label.config(text="완료!", fg="blue")
-            pause_btn.config(state=tk.DISABLED, text="⏸ 일시정지", bg="#FF9800")
+                count_labels[name].config(text=f"{n}")
+            status_label.config(text="Done!", fg="blue")
+            pause_btn.config(state=tk.DISABLED, text="⏸ Pause", bg="#FF9800")
             start_btn.config(state=tk.NORMAL)
-            result = "\n".join(f"{label}: {counts[name]}회" for name, label, _ in ITEMS)
+            result = "\n".join(f"{label}: {counts[name]}" for name, label, _ in ITEMS)
             flash_window(root)
-            messagebox.showinfo("결과", result)
+            messagebox.showinfo("Result", result)
         root.after(0, _do)
 
     def sync_pause_ui():
         if is_paused():
-            pause_btn.config(text="▶ 재개", bg="#9C27B0")
-            status_label.config(text=f"일시정지됨 ({PAUSE_HOTKEY}로 재개 가능)", fg="orange")
+            pause_btn.config(text="▶ Resume", bg="#9C27B0")
+            status_label.config(text=f"Paused (press {PAUSE_HOTKEY} to resume)", fg="orange")
         elif pause_btn["state"] != tk.DISABLED:
-            pause_btn.config(text="⏸ 일시정지", bg="#FF9800")
+            pause_btn.config(text="⏸ Pause", bg="#FF9800")
         root.after(200, sync_pause_ui)
 
     root.after(200, sync_pause_ui)
@@ -777,11 +781,11 @@ def build_gui():
         try:
             iterations = int(iter_var.get())
         except ValueError:
-            messagebox.showerror("오류", "반복 횟수를 숫자로 입력해주세요.")
+            messagebox.showerror("Error", "Please enter the number of refreshes as a number.")
             return
         start_btn.config(state=tk.DISABLED)
         pause_btn.config(state=tk.NORMAL)
-        status_label.config(text="시작 중...", fg="green")
+        status_label.config(text="Starting…", fg="green")
         threading.Thread(
             target=run_macro,
             args=(iterations, on_progress, on_count, on_done),

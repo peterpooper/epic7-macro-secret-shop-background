@@ -1,91 +1,100 @@
-# 📜 에픽세븐 비밀상점 매크로 (비상런)
+# 📜 Epic Seven Secret Shop Macro
 
-PC용 **구글플레이 게임즈**에서 돌아가는 에픽세븐 비밀상점을 자동으로 갱신하면서, **신비의 메달**과 **성약의 책갈피**를 사는 매크로예요. **우정 포인트**는 살지 말지 고를 수 있어요.
+A macro for **Epic Seven** on **Google Play Games for PC**. It keeps refreshing the Secret Shop and buys **Mystic Medals** and **Covenant Bookmarks**. Buying **Friendship Points** is optional.
 
-게임 창에 클릭 신호를 직접 보내는 **백그라운드 방식**이에요. 매크로가 도는 동안에도 마우스와 키보드를 자유롭게 쓸 수 있어요.
+It runs **in the background**: clicks are posted straight to the game window, so your mouse and keyboard stay free while it runs.
 
 ---
 
-## ✨ 주요 기능
+## ✨ Features
 
-* **백그라운드 동작:** 실제 마우스 커서를 움직이지 않아요. 게임 창이 다른 창에 가려져 있어도 동작해요.
-* **창 크기 자유:** 게임 창을 키우거나 줄여도 인식돼요. 배율은 자동으로 보정돼요.
-* **구매 대상**
-  * 항상 구매: 신비의 메달, 성약의 책갈피
-  * 선택 구매: 우정 포인트 (GUI 체크박스로 켜고 끄며, 도는 중에도 바꿀 수 있어요)
-* **빠른 갱신:** 고정 대기 대신 새 목록이 다 뜨고 멈추는 순간을 감지해서 진행해요. 로딩이 길어지면 그만큼 자동으로 더 기다려요.
-* **적은 CPU 사용량:** 버튼은 마지막으로 찾은 위치 근처만 검색하고, 아이템은 아이콘 줄만 절반 해상도로 비교해요. 프로세스 우선순위도 '낮음'으로 동작해요.
-* **GUI:** 반복 횟수(= 갱신 횟수) 설정, 품목별 구매 횟수 표시, F9 일시정지와 재개, 완료되면 결과 창과 작업표시줄 깜빡임.
+* **Background operation:** your real cursor never moves, and the game window can sit behind other windows.
+* **Any window size:** resize the game window freely; the scale is calibrated automatically.
+* **What it buys**
+  * Always: Mystic Medal, Covenant Bookmark
+  * Optional: Friendship Points (checkbox in the GUI, can be toggled while running)
+* **Fast refreshes:** instead of a fixed delay, it detects the moment the new list has finished sliding in. If the game is slow to load, it simply waits longer.
+* **Light on CPU:** buttons are searched only around their last known position, item icons only in the icon column at half resolution, and the process runs at *below normal* priority.
+* **GUI:** set the number of refreshes, see a purchase counter per item, pause/resume with F9. When it finishes, a result dialog pops up and the taskbar icon flashes.
 
-## ⚙️ 동작 방식
+## ⚙️ How it works
 
 ```
-[즉시 갱신] 클릭 → [확인] 클릭 → 새 목록이 멈출 때까지 대기
-  → 위쪽 목록에서 대상 찾아서 구매 (하나 살 때마다 화면 다시 확인)
-  → 마우스 휠로 목록 아래로 → 멈출 때까지 대기
-  → 아래쪽 목록에서 대상 찾아서 구매
+click [Refresh] → click [Confirm] → wait until the new list stops moving
+  → find targets in the upper half of the list and buy them (re-checks the screen after every purchase)
+  → scroll the list down with the mouse wheel → wait until it stops
+  → find targets in the lower half and buy them
 ```
 
-| 구성 | 방법 |
+| Part | How |
 | :--- | :--- |
-| 화면 캡처 | `PrintWindow(PW_RENDERFULLCONTENT)`로 게임 화면 창(`CROSVM_1`)만 캡처 |
-| 클릭 / 휠 | 게임 화면 창에 `WM_LBUTTONDOWN/UP`, `WM_MOUSEWHEEL` 메시지를 `PostMessage`로 전송 |
-| 이미지 인식 | OpenCV `matchTemplate` (`TM_CCOEFF_NORMED`) |
-| 창 크기 대응 | 캡처를 기준 크기(1808×1017)로 맞춰서 비교하고, 클릭할 때만 실제 창 좌표로 되돌림 |
-| 갱신 완료 감지 | 목록 영역이 ① 이전 목록과 달라지고 ② 연속 프레임이 거의 같아지면 진행 |
+| Screen capture | `PrintWindow(PW_RENDERFULLCONTENT)` on the game view window (`CROSVM_1`) only |
+| Clicks / scrolling | `WM_LBUTTONDOWN/UP` and `WM_MOUSEWHEEL` sent to the game view window with `PostMessage` |
+| Image matching | OpenCV `matchTemplate` (`TM_CCOEFF_NORMED`) |
+| Window size | captures are scaled to the reference size (1808×1017) before matching; only click coordinates are mapped back to the real window |
+| Refresh finished? | continues once the list area ① differs from the previous list and ② stays the same over consecutive frames |
 
-## 📦 요구 사항
+## 📦 Requirements
 
 * Windows 10/11
-* 구글플레이 게임즈(PC)에서 실행 중인 에픽세븐
-* Python 3.10 이상 (3.11에서 테스트)
+* Epic Seven running in Google Play Games for PC
+* Python 3.10+ (tested on 3.11)
 
 ```bash
 pip install -r requirements.txt
 ```
 
-## ▶️ 사용법
+## ▶️ Usage
 
-1. 에픽세븐을 실행하고 **비밀상점** 화면을 열어두세요.
-2. 매크로를 실행하세요.
+1. Start Epic Seven and open the **Secret Shop**.
+2. Run the macro:
    ```bash
    python final_upgrade4.py
    ```
-3. 반복 횟수를 넣고 **시작**을 누르세요. 우정 포인트를 사려면 "구매" 체크박스를 켜면 돼요.
-4. 멈추려면 **F9**(일시정지/재개)를 누르세요. 창을 닫으면 완전히 꺼져요.
+3. Enter the number of refreshes and press **Start**. Tick **Buy** under Friendship Points if you want those too.
+4. Press **F9** to pause/resume. Close the window to stop completely.
 
-> ⚠️ 게임 창을 **최소화하면 안 돼요.** 윈도우는 최소화된 창을 그리지 않아서 화면을 캡처할 수 없고, 게임도 백그라운드로 가면 멈출 수 있어요. 다른 창 뒤로 가려두거나 창을 작게 줄여두세요.
+> ⚠️ **Don't minimize the game window.** Windows doesn't render minimized windows, so there is nothing to capture, and the game may pause in the background. Cover it with other windows or make it small instead.
 
-## 🔧 설정값
+## 🌐 Game language
 
-설정은 `final_upgrade4.py` 위쪽에 모여 있어요.
+The **button** templates (`refresh.png`, `confirm.png`, `target0_cancel.png`, `test.png`) were captured from the **Korean** client, so they contain Korean text. Item icons (`t0`–`t2`) look the same in every language.
 
-| 설정 | 기본값 | 설명 |
+If your client is in another language, replace the four button images with your own captures:
+
+1. Set the game window so the game view is **1808×1017**, or set `REF_CLIENT_SIZE` to the size you capture at.
+2. Crop each button tightly (same framing as the originals) and save it under the same file name.
+
+The game window is found by its title. `GAME_WINDOW_PREFIXES` already covers `에픽세븐`, `Epic Seven`, `Epic 7` and `EPIC SEVEN`. If your window title is different, add it there.
+
+## 🔧 Settings
+
+All settings are at the top of `final_upgrade4.py`.
+
+| Setting | Default | Description |
 | :--- | :---: | :--- |
-| `PAUSE_HOTKEY` | `F9` | 일시정지/재개 단축키 |
-| `GAME_WINDOW_PREFIX` | `에픽세븐` | 게임 창 제목이 이 글자로 시작해야 해요 |
-| `REFRESH_MIN_WAIT` / `REFRESH_MAX_WAIT` | 1.2 / 6.0초 | 갱신 후 최소·최대 대기 |
-| `WHEEL_NOTCHES` | 8 | 목록을 내릴 때 휠 칸 수 |
-| `PAY_TIMEOUT` | 1.5초 | 구입 클릭 후 결제창을 기다리는 시간 |
-| `TOAST_WAIT` | 1.2초 | 구매 후 위쪽 획득 알림이 사라질 때까지 대기 (구매한 회차만) |
-| `ITEM_CONFIDENCE` | 0.85 | 아이템 인식 기준 |
-| `BUTTON_GRAYSCALE` | `True` | 버튼을 흑백으로 검색 (오인식이 생기면 `False`) |
+| `PAUSE_HOTKEY` | `F9` | pause / resume hotkey |
+| `GAME_WINDOW_PREFIXES` | see above | the game window title must start with one of these |
+| `REFRESH_MIN_WAIT` / `REFRESH_MAX_WAIT` | 1.2 / 6.0 s | min / max wait after a refresh |
+| `WHEEL_NOTCHES` | 8 | wheel notches used to scroll the list down |
+| `PAY_TIMEOUT` | 1.5 s | how long to wait for the purchase popup |
+| `TOAST_WAIT` | 1.2 s | wait for the "item acquired" toast to fade (only after a purchase) |
+| `ITEM_CONFIDENCE` | 0.85 | match threshold for item icons |
+| `BUTTON_GRAYSCALE` | `True` | match buttons in grayscale (set `False` if buttons get misdetected) |
 
-## 🖼️ 템플릿 이미지
+## 🖼️ Template images
 
-| 파일 | 내용 |
+| File | What it is |
 | :--- | :--- |
-| `t1.png` | 신비의 메달 아이콘 |
-| `t2.png` | 성약의 책갈피 아이콘 |
-| `t0.png` | 우정 포인트 아이콘 |
-| `refresh.png` | 즉시 갱신 버튼 |
-| `confirm.png` | 갱신 확인 버튼 |
-| `target0_cancel.png` | 구매창 취소 버튼 (오른쪽이 구입 버튼) |
-| `test.png` | 목록의 구입 버튼 (휠/드래그 위치 기준) |
+| `t1.png` | Mystic Medal icon |
+| `t2.png` | Covenant Bookmark icon |
+| `t0.png` | Friendship Points icon |
+| `refresh.png` | Refresh button |
+| `confirm.png` | Confirm button of the refresh popup |
+| `target0_cancel.png` | Cancel button of the purchase popup (Buy is to its right) |
+| `test.png` | Buy button in the shop list (used to locate the list for scrolling) |
 
-템플릿은 게임 화면 크기 **1808×1017**에서 캡처한 거예요. 다른 크기에서 다시 캡처했다면 `REF_CLIENT_SIZE`를 그 크기로 바꿔주세요.
+## ⚠️ Disclaimer
 
-## ⚠️ 주의
-
-* 게임 매크로 사용은 게임 운영정책에 어긋날 수 있고, 계정 제재를 받을 수 있어요. **사용에 따른 책임은 사용자에게 있어요.**
-* 게임 업데이트로 UI가 바뀌면 템플릿 이미지를 다시 캡처해야 할 수 있어요.
+* Using macros may violate the game's terms of service and can get your account penalized. **Use at your own risk.**
+* Game updates that change the UI may require re-capturing the template images.
