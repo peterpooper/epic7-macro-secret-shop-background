@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+macro_log.txt
+
+# 로컬 전용 (이전 버전 / 안 쓰는 캡처 이미지)
+final_upgrade2.py
+final_upgrade3.py
+target0_next.png
+target1.png
+target1_next.png
+target2.png
+target2_next.png
+target_test.png
